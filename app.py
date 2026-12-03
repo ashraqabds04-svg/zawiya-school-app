@@ -78,8 +78,21 @@ def require(req, role=None):
 
 @app.get('/login', response_class=HTMLResponse)
 def login():
-    return page('Login','''<div class="card"><h2>School Communication Login</h2><p class="muted">Prototype accounts are included for testing.</p><form method="post"><label>Username</label><input name="username" required><label>Password</label><input name="password" type="password" required><button>Login</button></form><p><b>Demo:</b> parent1 / parent123 · teacher1 / teacher123 · admin / admin123</p></div>''')
-
+    return page('Login','''
+    <div class="card" style="max-width: 500px; margin: 40px auto;">
+        <h2>School Communication Login</h2>
+        <p class="muted">Prototype accounts are included for testing.</p>
+        <form method="post">
+            <label>Username</label><input name="username" required>
+            <label>Password</label><input name="password" type="password" required>
+            <button style="width: 100%; margin-top: 10px;">Login</button>
+        </form>
+        <p style="text-align: center; margin-top: 15px;">
+            Don't have an account? <a href="/register" style="color: #2563eb; font-weight: bold;">Register here</a>
+        </p>
+        <p style="text-align: center; font-size: 12px; margin-top: 20px;" class="muted"><b>Demo:</b> parent1 / parent123 · teacher1 / teacher123 · admin / admin123</p>
+    </div>
+    ''')
 @app.post('/login')
 def do_login(request:Request, username:str=Form(...), password:str=Form(...)):
     c=conn(); u=c.execute('SELECT * FROM users WHERE username=? AND password=?',(username,pw_hash(password))).fetchone(); c.close()
@@ -502,6 +515,7 @@ def admin_fees(request: Request):
             <input name="period" required placeholder="e.g. Term 1 Tuition">
             <button>Add Fee to Balance</button>
         </form>
+        
     </div>
     '''
     return page('Manage Fees', body, u)
@@ -521,3 +535,62 @@ def save_fee(request: Request, student_id: int = Form(...), amount: float = Form
     c.close()
     
     return RedirectResponse('/admin/fees', status_code=303)
+# ==========================================
+# PARENT SIGN-UP / REGISTRATION
+# ==========================================
+
+@app.get('/register', response_class=HTMLResponse)
+def register_page(request: Request):
+    # If they are already logged in, send them to the dashboard
+    if current(request): 
+        return RedirectResponse('/', status_code=303)
+        
+    return page('Register', '''
+    <div class="card" style="max-width: 500px; margin: 40px auto;">
+        <h2>Create a Parent Account</h2>
+        <p class="muted">Register to view your child's grades, attendance, and messages.</p>
+        <form method="post" action="/register">
+            <label>Full Name</label>
+            <input name="full_name" required placeholder="e.g. Ahmed Ali">
+            
+            <label>Username</label>
+            <input name="username" required placeholder="Choose a username">
+            
+            <label>Password</label>
+            <input name="password" type="password" required placeholder="Create a password">
+            
+            <button style="width: 100%; margin-top: 10px;">Sign Up</button>
+        </form>
+        <p style="text-align: center; margin-top: 15px;">
+            Already have an account? <a href="/login" style="color: #2563eb;">Login here</a>
+        </p>
+    </div>
+    ''')
+
+@app.post('/register')
+def register_user(request: Request, full_name: str = Form(...), username: str = Form(...), password: str = Form(...)):
+    c = conn()
+    try:
+        # Insert the new parent into the database
+        c.execute('INSERT INTO users(username, password, role, full_name) VALUES(?,?,?,?)', 
+                  (username, pw_hash(password), 'parent', full_name))
+        c.commit()
+        
+        # Fetch the new user to log them in automatically
+        u = c.execute('SELECT * FROM users WHERE username=?', (username,)).fetchone()
+        c.close()
+        
+        # Log them in
+        request.session['uid'] = u['id']
+        return RedirectResponse('/', status_code=303)
+        
+    except sqlite3.IntegrityError:
+        c.close()
+        return page('Error', '''
+        <div class="card" style="max-width: 500px; margin: 40px auto; text-align: center;">
+            <div class="notice" style="background: #fee2e2; border-left-color: #ef4444; color: #991b1b;">
+                <b>Error:</b> That username is already taken. Please try another one.
+            </div>
+            <a href="/register" class="btn">Try Again</a>
+        </div>
+        ''')
