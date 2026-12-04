@@ -337,9 +337,89 @@ def save_ann(request:Request,audience:str=Form(...),priority:str=Form(...),title
 # ADMIN USER CREATION
 # ==========================================
 
+# ==========================================
+# ADMIN USER CREATION & DELETION
+# ==========================================
+
 @app.get('/admin/users',response_class=HTMLResponse)
 def users(request:Request):
-    u=require(request,'admin'); c=conn(); rows=c.execute('SELECT id,username,role,full_name FROM users ORDER BY role,full_name').fetchall(); c.close()
+    u=require(request,'admin'); c=conn(); cur=c.cursor()
+    cur.execute('SELECT id,username,role,full_name FROM users ORDER BY role,full_name')
+    rows = cur.fetchall()
+    c.close()
+    
+    form_html = '''
+    <div class="card">
+        <h3>Add New User</h3>
+        <form method="post" action="/admin/users">
+            <div class="row">
+                <div><label>Full Name</label><input name="full_name" required></div>
+                <div><label>Username</label><input name="username" required></div>
+            </div>
+            <div class="row">
+                <div><label>Password</label><input name="password" type="password" required></div>
+                <div><label>Role</label>
+                    <select name="role">
+                        <option value="parent">Parent</option>
+                        <option value="teacher">Teacher</option>
+                        <option value="admin">Admin</option>
+                    </select>
+                </div>
+            </div>
+            <button>Create User</button>
+        </form>
+    </div>
+    '''
+    
+    # Build the table rows with the Delete button
+    table_rows = ''.join(f'''
+        <tr>
+            <td>{r[3]}</td>
+            <td>{r[1]}</td>
+            <td>{r[2]}</td>
+            <td>
+                <form method="post" action="/admin/users/delete/{r[0]}" style="display:inline;" onsubmit="return confirm('Are you sure you want to delete this user?');">
+                    <button style="background: #ef4444; padding: 5px 10px; font-size: 12px; color: white; border: none; border-radius: 5px; cursor: pointer;">Delete</button>
+                </form>
+            </td>
+        </tr>
+    ''' for r in rows)
+
+    body = f'<h2>Users</h2>' + form_html + f'<div class="card"><table><tr><th>Name</th><th>Username</th><th>Role</th><th>Action</th></tr>{table_rows}</table></div><div class="notice">Production deployment should replace demo passwords.</div>'
+    
+    return page('Users', body, u)
+
+@app.post('/admin/users')
+def create_user(request:Request, full_name:str=Form(...), username:str=Form(...), password:str=Form(...), role:str=Form(...)):
+    u = require(request, 'admin') 
+    c = conn()
+    cur = c.cursor()
+    try:
+        cur.execute('INSERT INTO users(username, password, role, full_name) VALUES(%s,%s,%s,%s)', 
+                  (username, pw_hash(password), role, full_name))
+        c.commit()
+    except Exception as e:
+        c.close()
+        return page('Error', f'<div class="notice">Error: {e}</div><p><a href="/admin/users">Go back</a></p>', u)
+    
+    c.close()
+    return RedirectResponse('/admin/users', status_code=303)
+
+@app.post('/admin/users/delete/{user_id}')
+def delete_user(request: Request, user_id: int):
+    u = require(request, 'admin')
+    
+    # Prevent the Admin from deleting themselves!
+    if u['id'] == user_id:
+        return page('Error', '<div class="notice" style="background:#fee2e2; color:#991b1b;">You cannot delete your own account!</div><p><a href="/admin/users">Go back</a></p>', u)
+        
+    c = conn()
+    cur = c.cursor()
+    cur.execute('DELETE FROM users WHERE id=%s', (user_id,))
+    c.commit()
+    cur.close()
+    c.close()
+    return RedirectResponse('/admin/users', status_code=303)
     
     form_html = '''
     <div class="card">
